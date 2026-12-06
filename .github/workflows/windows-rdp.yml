@@ -1,0 +1,39 @@
+name: Windows RDP
+on:
+  workflow_dispatch:
+
+jobs:
+  rdp:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          version: latest
+
+      - name: Enable RDP
+        shell: pwsh
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 0
+          Set-Service -Name TermService -StartupType Automatic
+          Start-Service -Name TermService
+          New-NetFirewallRule -DisplayName "RDP-3389" -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -Profile Any
+          $pw = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
+          New-LocalUser -Name "rdpuser" -Password $pw -PasswordNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "rdpuser"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "rdpuser"
+
+      - name: Show IP
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 5
+          $ip = tailscale ip -4
+          Write-Host "RDP IP: $ip  User: rdpuser"
+          Test-NetConnection -ComputerName localhost -Port 3389
+
+      - name: Keep alive
+        shell: pwsh
+        run: Start-Sleep -Seconds 20000
